@@ -1,0 +1,60 @@
+name: Build Archiso Variants
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: archiso-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    timeout-minutes: 180
+    runs-on:
+      - self-hosted
+      - linux
+      - x64
+      - archlinux
+    strategy:
+      fail-fast: false
+      matrix:
+        variant:
+          - native
+          - virtualbox
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install archiso
+        run: |
+          sudo -n pacman -Syu --noconfirm archiso
+
+      - name: Build variant
+        run: |
+          chmod +x archiso/build.sh archiso/sync_grizzarch_scripts.sh
+          sudo -n ./archiso/build.sh --variant "${{ matrix.variant }}"
+          sudo -n chown -R "$(id -u):$(id -g)" archiso/out archiso/work
+
+      - name: Verify checksums
+        run: |
+          cd "archiso/out/${{ matrix.variant }}"
+          for sha in *.sha256; do
+            sha256sum --check "$sha"
+          done
+
+      - name: Upload ISO artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: grizzarch-${{ matrix.variant }}
+          path: |
+            archiso/out/${{ matrix.variant }}/*.iso
+            archiso/out/${{ matrix.variant }}/*.sha256
+          if-no-files-found: error

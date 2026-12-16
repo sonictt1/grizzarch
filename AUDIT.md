@@ -1,5 +1,7 @@
 # Grizzarch — Audit Report
 
+> **Historical snapshot (stale):** this report reflects repository state on 2026-08-31 and is retained for reference only.
+
 **Date**: 2026-08-31  
 **Status**: ✅ **Functional with fixes applied** + ✅ **Archiso profile created**
 

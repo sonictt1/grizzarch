@@ -18,12 +18,14 @@ git
 vim
 curl
 wget
+jq
 
 # Networking
 systemd
 dhcpcd
 iwd
 networkmanager
+virtualbox-guest-utils
 
 # Filesystem tools
 dosfstools

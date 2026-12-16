@@ -7,6 +7,8 @@ packer_cache/
 # iso output dir, avoids committing complete builds 
 # (that's what GH Actions is for)
 output-virtualbox-iso/
+archiso/out/
+archiso/work/
 
 # For convenience, don't commit log.txt
 # If you name your packer log output file 

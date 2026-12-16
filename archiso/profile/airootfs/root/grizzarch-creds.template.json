@@ -1,0 +1,11 @@
+{
+  "!root-password": "CHANGE_ME",
+  "!users": [
+    {
+      "username": "CHANGE_ME",
+      "password": "CHANGE_ME",
+      "sudo": true
+    }
+  ],
+  "!encryption-password": "CHANGE_ME"
+}

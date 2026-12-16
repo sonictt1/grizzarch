@@ -10,7 +10,7 @@
 
 With Arch there isn't much that comes standard, but `systemd` covers a lot of ground. `systemd-networkd` and `systemd-resolved` handle networking instead of third-party tools.
 
-Security note: default credentials (`arch_user`, `arch_pass`, `encryption_pass`) in `arch.pkr.hcl` are intentionally insecure placeholders. Always change them after first boot.
+Security note: `arch_pass` and `encryption_pass` are required inputs with no committed defaults in `arch.pkr.hcl`.
 
 ---
 
@@ -70,8 +70,8 @@ The Packer build follows this sequence:
 | Variable | Default | Purpose |
 |---|---|---|
 | `arch_user` | `testuser` | Primary user account name |
-| `arch_pass` | `testpass12` | User + sudo password |
-| `encryption_pass` | `testpass12` | LUKS encryption passphrase |
+| `arch_pass` | _(none; required)_ | User + sudo password |
+| `encryption_pass` | _(none; required)_ | LUKS encryption passphrase |
 | `hostname` | `grizzarch` | Machine hostname |
 | `arch_vol_grp_name` | `GrizzVolGrp` | LVM volume group name |
 | `root_size` | `8GB` | Size of root LV |
@@ -87,11 +87,11 @@ The Packer build follows this sequence:
 - `/dev/sda2` — Remainder, LUKS-encrypted, containing an LVM PV
   - `GrizzVolGrp/root` — root filesystem (ext4, configurable size)
   - `GrizzVolGrp/home` — home filesystem (ext4, remainder)
-- A **keyfile** (`/boot/keyfile`, mode `0400`) is used so the bootloader can unlock LUKS without a passphrase prompt at every boot.
+- Optional: a **keyfile** (`/boot/keyfile`, mode `0400`) can be enabled for unattended boots.
 - **mkinitcpio hooks** (`mkinitcpio-custom.conf`): `base systemd autodetect keyboard sd-vconsole modconf block sd-encrypt sd-lvm2 filesystems fsck`
 - GRUB passes `rd.luks.name`, `rd.luks.options`, `rd.luks.key`, and `root=` kernel parameters.
 
-> **Never remove or alter the LUKS/LVM/mkinitcpio setup without thoroughly testing the result boots.** The keyfile path in `/boot` must remain consistent with the GRUB kernel parameters.
+> **Never remove or alter the LUKS/LVM/mkinitcpio setup without thoroughly testing the result boots.**
 
 ---
 
@@ -112,7 +112,7 @@ The Packer build follows this sequence:
 
 ## VirtualBox Wayland Compatibility
 
-Sway/wlroots requires two env vars to work correctly in VirtualBox. These are set in `ssh/.bash_profile` before `exec sway`:
+Sway/wlroots requires two env vars to work correctly in VirtualBox. These are set in `ssh/.bash_profile_virtualbox` before `exec sway`:
 
 ```bash
 export WLR_NO_HARDWARE_CURSORS=1   # Prevents cursor rendering issues
@@ -189,7 +189,7 @@ Output goes to `output-virtualbox-iso/`. Import the `.ovf` into VirtualBox.
 
 ## Security Reminders
 
-- Change `arch_pass` (user password) and `encryption_pass` (LUKS passphrase) **before** any real use.
-- The keyfile at `/boot/keyfile` unlocks LUKS automatically. Anyone with physical access to the boot partition can unlock the disk. Keep this in mind for threat modelling.
-- `PasswordAuthentication yes` is set in `sshd_config` for the build; disable it or restrict it after initial setup.
+- Set `arch_pass` (user password) and `encryption_pass` (LUKS passphrase) when launching a build; both are required.
+- Keyfile auto-unlock is optional and intended for unattended boot paths only.
+- `PasswordAuthentication` is disabled by default in installer scripts and can be enabled explicitly for unattended Packer SSH provisioning.
 
