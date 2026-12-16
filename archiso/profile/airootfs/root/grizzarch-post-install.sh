@@ -8,18 +8,18 @@ TARGET_MOUNT="${2:-/mnt}"
 TARGET_VARIANT="${3:-native}"
 
 if [[ -z "${TARGET_USER}" ]]; then
-    echo "Usage: grizzarch-post-install.sh <target-user> [target-mount] [native|virtualbox]" >&2
-    exit 1
+	echo "Usage: grizzarch-post-install.sh <target-user> [target-mount] [native|virtualbox]" >&2
+	exit 1
 fi
 
 if [[ ! -d "${TARGET_MOUNT}" ]]; then
-    echo "Target mount path does not exist: ${TARGET_MOUNT}" >&2
-    exit 1
+	echo "Target mount path does not exist: ${TARGET_MOUNT}" >&2
+	exit 1
 fi
 
 if [[ "${TARGET_VARIANT}" != "native" && "${TARGET_VARIANT}" != "virtualbox" ]]; then
-    echo "Unsupported variant: ${TARGET_VARIANT}" >&2
-    exit 1
+	echo "Unsupported variant: ${TARGET_VARIANT}" >&2
+	exit 1
 fi
 
 echo "==> Applying grizzarch post-install configuration (${TARGET_VARIANT})..."
@@ -33,11 +33,11 @@ cp /root/grizzarch-scripts/sway_conf "${TARGET_MOUNT}/home/${TARGET_USER}/.confi
 cp /root/grizzarch-scripts/foot.ini "${TARGET_MOUNT}/home/${TARGET_USER}/.config/foot/foot.ini"
 
 if [[ "${TARGET_VARIANT}" == "virtualbox" ]]; then
-    cp /root/grizzarch-scripts/i3status_conf_vb "${TARGET_MOUNT}/home/${TARGET_USER}/.config/i3status/config"
-    cp /root/grizzarch-scripts/.bash_profile_virtualbox "${TARGET_MOUNT}/home/${TARGET_USER}/.bash_profile"
+	cp /root/grizzarch-scripts/i3status_conf_vb "${TARGET_MOUNT}/home/${TARGET_USER}/.config/i3status/config"
+	cp /root/grizzarch-scripts/.bash_profile_virtualbox "${TARGET_MOUNT}/home/${TARGET_USER}/.bash_profile"
 else
-    cp /root/grizzarch-scripts/i3status_conf_native "${TARGET_MOUNT}/home/${TARGET_USER}/.config/i3status/config"
-    cp /root/grizzarch-scripts/.bash_profile_native "${TARGET_MOUNT}/home/${TARGET_USER}/.bash_profile"
+	cp /root/grizzarch-scripts/i3status_conf_native "${TARGET_MOUNT}/home/${TARGET_USER}/.config/i3status/config"
+	cp /root/grizzarch-scripts/.bash_profile_native "${TARGET_MOUNT}/home/${TARGET_USER}/.bash_profile"
 fi
 
 mkdir -p "${TARGET_MOUNT}/etc/skel_grizzarch/.config"

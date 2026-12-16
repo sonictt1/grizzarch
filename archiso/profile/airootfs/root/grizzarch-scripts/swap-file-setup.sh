@@ -1,3 +1,5 @@
+#!/usr/bin/env bash
+
 #########################################################
 #### Intended to be ran as root before user creation ####
 ######## Sets up a swapfile (no swap partition) #########
@@ -13,6 +15,8 @@ chmod 600 /swapfile
 mkswap /swapfile
 
 # Edit fstab file for swapfile
-echo "# Swapfile" >> /etc/fstab
-echo "/swapfile none swap defaults 0 0" >> /etc/fstab
-echo ""  >> /etc/fstab
+{
+	echo "# Swapfile"
+	echo "/swapfile none swap defaults 0 0"
+	echo
+} >>/etc/fstab

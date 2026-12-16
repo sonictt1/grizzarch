@@ -10,9 +10,9 @@ TARGET_DIR="$SCRIPT_DIR/profile/airootfs/root/grizzarch-scripts"
 mkdir -p "$TARGET_DIR"
 
 copy_file() {
-    local src="$1"
-    local dst="$2"
-    cp "$src" "$dst"
+	local src="$1"
+	local dst="$2"
+	cp "$src" "$dst"
 }
 
 # Source of truth: http/ and ssh/

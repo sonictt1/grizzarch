@@ -3,7 +3,7 @@
 set -euo pipefail
 
 usage() {
-    cat <<'EOF'
+	cat <<'EOF'
 Usage: set_up_drives_LVM_on_LUKS.sh -p <sfdisk-config> -P <encryption-pass> -g <vg-name> -d <target-device> -r <root-size> [-k <true|false>]
 
 Options:
@@ -19,62 +19,62 @@ ROOTSIZE=""
 ENABLE_LUKS_KEYFILE="false"
 
 while getopts "p:P:g:d:r:k:" option; do
-    case "${option}" in
-        p) SFD_FP="${OPTARG}" ;;
-        P) ENPASS="${OPTARG}" ;;
-        g) VOLGROUPNAME="${OPTARG}" ;;
-        d) TARGETDEVICE="${OPTARG}" ;;
-        r) ROOTSIZE="${OPTARG}" ;;
-        k) ENABLE_LUKS_KEYFILE="${OPTARG}" ;;
-        *)
-            usage >&2
-            exit 1
-            ;;
-    esac
+	case "${option}" in
+	p) SFD_FP="${OPTARG}" ;;
+	P) ENPASS="${OPTARG}" ;;
+	g) VOLGROUPNAME="${OPTARG}" ;;
+	d) TARGETDEVICE="${OPTARG}" ;;
+	r) ROOTSIZE="${OPTARG}" ;;
+	k) ENABLE_LUKS_KEYFILE="${OPTARG}" ;;
+	*)
+		usage >&2
+		exit 1
+		;;
+	esac
 done
 
 if [[ -z "${SFD_FP}" || -z "${ENPASS}" || -z "${VOLGROUPNAME}" || -z "${TARGETDEVICE}" || -z "${ROOTSIZE}" ]]; then
-    usage >&2
-    exit 1
+	usage >&2
+	exit 1
 fi
 
 if [[ ! -f "${SFD_FP}" ]]; then
-    echo "Missing partition definition file: ${SFD_FP}" >&2
-    exit 1
+	echo "Missing partition definition file: ${SFD_FP}" >&2
+	exit 1
 fi
 
 if [[ ! -b "${TARGETDEVICE}" ]]; then
-    echo "Target device does not exist: ${TARGETDEVICE}" >&2
-    exit 1
+	echo "Target device does not exist: ${TARGETDEVICE}" >&2
+	exit 1
 fi
 
 case "${ENABLE_LUKS_KEYFILE}" in
-    true|false) ;;
-    *)
-        echo "ENABLE_LUKS_KEYFILE must be true or false." >&2
-        exit 1
-        ;;
+true | false) ;;
+*)
+	echo "ENABLE_LUKS_KEYFILE must be true or false." >&2
+	exit 1
+	;;
 esac
 
 part_suffix=""
 if [[ "${TARGETDEVICE}" =~ (nvme|mmcblk|loop) ]]; then
-    part_suffix="p"
+	part_suffix="p"
 fi
 
 BOOT_PARTITION="${TARGETDEVICE}${part_suffix}1"
 LUKS_PARTITION="${TARGETDEVICE}${part_suffix}2"
 
-sfdisk "${TARGETDEVICE}" < "${SFD_FP}"
+sfdisk "${TARGETDEVICE}" <"${SFD_FP}"
 
 if [[ "${ENABLE_LUKS_KEYFILE}" == "true" ]]; then
-    printf '%s' "${ENPASS}" > /root/keyfile
-    chown root:root /root/keyfile
-    chmod 0400 /root/keyfile
-    cryptsetup -q --key-file /root/keyfile luksFormat "${LUKS_PARTITION}"
-    cryptsetup -q --key-file /root/keyfile open "${LUKS_PARTITION}" cryptlvm
+	printf '%s' "${ENPASS}" >/root/keyfile
+	chown root:root /root/keyfile
+	chmod 0400 /root/keyfile
+	cryptsetup -q --key-file /root/keyfile luksFormat "${LUKS_PARTITION}"
+	cryptsetup -q --key-file /root/keyfile open "${LUKS_PARTITION}" cryptlvm
 else
-    printf '%s' "${ENPASS}" | cryptsetup -q luksFormat "${LUKS_PARTITION}" -
-    printf '%s' "${ENPASS}" | cryptsetup -q open "${LUKS_PARTITION}" cryptlvm -
+	printf '%s' "${ENPASS}" | cryptsetup -q luksFormat "${LUKS_PARTITION}" -
+	printf '%s' "${ENPASS}" | cryptsetup -q open "${LUKS_PARTITION}" cryptlvm -
 fi
 
 pvcreate /dev/mapper/cryptlvm
@@ -94,9 +94,9 @@ mkfs.fat -F32 "${BOOT_PARTITION}"
 mount "${BOOT_PARTITION}" /mnt/boot
 
 if [[ "${ENABLE_LUKS_KEYFILE}" == "true" ]]; then
-    cp /root/keyfile /mnt/keyfile
+	cp /root/keyfile /mnt/keyfile
 fi
 
 if [[ -d /mnt/lost+found ]]; then
-    rm -rf /mnt/lost+found
+	rm -rf /mnt/lost+found
 fi
