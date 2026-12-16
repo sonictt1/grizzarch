@@ -1,0 +1,51 @@
+name: CI Lint and Security
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-lint-security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shell-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install lint tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck shfmt
+
+      - name: Run shellcheck
+        run: |
+          mapfile -d '' scripts < <(find . -type f -name '*.sh' -print0)
+          shellcheck "${scripts[@]}"
+
+      - name: Run shfmt check
+        run: |
+          mapfile -d '' scripts < <(find . -type f -name '*.sh' -print0)
+          shfmt -d "${scripts[@]}"
+
+  policy-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Ensure insecure default credentials are not committed in active config
+        run: |
+          ! grep -R --line-number --fixed-strings "testpass12" \
+            arch.pkr.hcl \
+            archiso/profile/airootfs/root/grizzarch-creds.json \
+            archiso/profile/airootfs/root/grizzarch-creds.template.json \
+            archiso/profile/airootfs/root/grizzarch-native.json \
+            archiso/profile/airootfs/root/grizzarch-virtualbox.json

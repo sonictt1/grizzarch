@@ -1,0 +1,74 @@
+name: Release Archiso Variants
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (for manual runs)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: archiso-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on:
+      - self-hosted
+      - linux
+      - x64
+      - archlinux
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build and release tools
+        run: |
+          sudo pacman -Syu --noconfirm archiso github-cli
+
+      - name: Build native and virtualbox ISOs
+        run: |
+          chmod +x archiso/build.sh archiso/sync_grizzarch_scripts.sh
+          ./archiso/build.sh --all
+
+      - name: Verify checksums
+        run: |
+          for variant in native virtualbox; do
+            cd "archiso/out/${variant}"
+            for sha in *.sha256; do
+              sha256sum --check "$sha"
+            done
+            cd - >/dev/null
+          done
+
+      - name: Create or update GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+
+          if ! gh release view "$TAG" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "Grizzarch ${TAG}" \
+              --notes "Automated Archiso release for native and virtualbox variants."
+          fi
+
+          gh release upload "$TAG" \
+            archiso/out/native/*.iso \
+            archiso/out/native/*.sha256 \
+            archiso/out/virtualbox/*.iso \
+            archiso/out/virtualbox/*.sha256 \
+            --repo "${GITHUB_REPOSITORY}" \
+            --clobber

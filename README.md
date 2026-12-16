@@ -1,227 +1,168 @@
-# Welcome to grizzarch
+# grizzarch
 
-`grizzarch` is a personal, automated Arch Linux build system. It uses [Packer](https://www.packer.io/) to produce a fully-configured, encrypted VirtualBox image from a raw Arch ISO — no manual install steps required.
+`grizzarch` is an automated Arch Linux build project with two outputs:
 
-> **🔐 CHANGE THE LUKS AND USER PASSWORD AFTER FIRST BOOT.** Default credentials are intentionally insecure. [See security notes.](#security)
+1. A **Packer-built VirtualBox image** (`.ovf`) with your preferred desktop stack.
+2. **Archiso installer media** in two variants:
+   - `native` (physical hardware oriented)
+   - `virtualbox` (VirtualBox optimized)
 
----
-
-## Philosophy
-
-> **"Default first"** — use stock defaults until there is a specific reason not to.
-
-With Arch there isn't much that comes standard, but `systemd` covers a lot of ground. `systemd-networkd` and `systemd-resolved` handle networking instead of third-party tools.
+It is designed around **LVM on LUKS**, `systemd`-first networking, and a Wayland/Sway desktop.
 
 ---
 
-## What's in the box
+## What this gives you
 
-| Component | Package | Notes |
-|---|---|---|
-| Bootloader | GRUB (UEFI, `--removable`) | Produces a portable `.ovf` |
-| Encryption | LVM on LUKS | `/dev/sda2` encrypted; keyfile in `/boot` |
-| Init / networking | systemd, networkd, resolved | No NetworkManager |
-| Window manager | [Sway](https://github.com/swaywm/sway) (Wayland) | Replaces i3wm |
-| Status bar | swaybar + i3status | Same config format as i3bar |
-| Terminal | [foot](https://codeberg.org/dnkl/foot) | Wayland-native, replaces termite |
-| App launcher | [wofi](https://hg.sr.ht/~scoopta/wofi) | Wayland-native, replaces dmenu |
-| Audio | PipeWire + pipewire-pulse | `pactl` still works for volume control |
-
-New users inherit the default config via `/etc/skel_grizzarch/`. The standard `/etc/skel/` is left intact.
+- Encrypted Arch install path (LVM on LUKS)
+- Sway + foot + wofi + PipeWire desktop baseline
+- Automated script-driven provisioning
+- Variant-aware Archiso build pipeline
+- GitHub Actions workflows for lint, Archiso build matrix, and release publishing
 
 ---
 
-## Prerequisites
+## Security defaults (important)
 
-- [Packer](https://developer.hashicorp.com/packer/install) ≥ 1.7 (HCL2 template format)
-- [VirtualBox](https://www.virtualbox.org/) ≥ 6.1
-- An internet connection (the build downloads the Arch ISO and packages)
-
----
-
-## Quick start
-
-### 1. Clone the repo
-
-```bash
-git clone https://github.com/sonictt1/grizzarch.git
-cd grizzarch
-```
-
-### 2. (Optional) Customise the build variables
-
-Open `arch.pkr.hcl` and edit the `variable` blocks, or pass overrides at build time:
-
-| Variable | Default | What it controls |
-|---|---|---|
-| `arch_user` | `testuser` | Primary username |
-| `arch_pass` | `testpass12` | User password (**change this!**) |
-| `encryption_pass` | `testpass12` | LUKS passphrase (**change this!**) |
-| `hostname` | `grizzarch` | Machine hostname |
-| `memory` | `4096` | VM RAM in MB |
-| `cpus` | `2` | VM CPU count |
-| `root_size` | `8GB` | Size of the root logical volume |
-| `wallpaper_url` | *(empty)* | URL to download a wallpaper PNG |
-
-### 3. Run the build
-
-```bash
-packer build ./arch.pkr.hcl
-```
-
-Override credentials without editing the file:
-
-```bash
-packer build \
-  -var 'arch_user=myuser' \
-  -var 'arch_pass=mysecurepass' \
-  -var 'encryption_pass=myencpass' \
-  ./arch.pkr.hcl
-```
-
-The build will:
-1. Download the current monthly Arch ISO.
-2. Boot it in VirtualBox and run the install scripts from `http/`.
-3. Partition `/dev/sda`, set up LVM on LUKS, run `pacstrap`, configure GRUB.
-4. Reboot into the new install and provision packages + configs over SSH.
-5. Export a `.ovf` file to `output-virtualbox-iso/`.
-
-A full build takes roughly 15–30 minutes depending on your machine and internet speed.
-
-### 4. Import the image
-
-Open VirtualBox → **File → Import Appliance** → select the `.ovf` from `output-virtualbox-iso/`.
-
-### 5. Change your passwords after first boot
-
-```bash
-# Change LUKS passphrase
-cryptsetup luksChangeKey /dev/sda2
-
-# Change user password
-passwd
-```
+- `arch_pass` and `encryption_pass` are **required** at build time (no hardcoded defaults).
+- Installer scripts default to:
+  - `PasswordAuthentication no`
+  - `AllowAgentForwarding no`
+  - `X11Forwarding no`
+- Archiso credential files ship with `CHANGE_ME` placeholders and are rejected until replaced.
+- `/boot` keyfile auto-unlock is optional and controlled by flags/variables.
 
 ---
 
 ## Repository layout
 
-```
+```text
 grizzarch/
-├── arch.pkr.hcl       # Packer HCL2 build template
-├── http/              # Scripts/files downloaded via curl during live-ISO phase
-│   ├── set_up_drives_LVM_on_LUKS.sh   # Partition, LUKS-encrypt, LVM setup
-│   ├── arch-install.sh                # pacstrap base system, generate fstab
-│   ├── configure-arch.sh              # locale, hostname, network, GRUB, mkinitcpio
-│   ├── setup-arch-user.sh             # create user, configure sshd, sudoers
-│   ├── swap-file-setup.sh             # create swapfile
-│   ├── move_files_to_new_install.sh   # move scripts into /mnt for chroot
-│   ├── mkinitcpio-custom.conf         # custom initramfs hooks
-│   ├── linux.preset                   # mkinitcpio preset
-│   └── sfdisk_input.conf              # partition layout (1GB EFI + rest LUKS)
-└── ssh/               # Scripts/configs deployed over SSH after first boot
-    ├── other_packages.sh              # install Sway, foot, wofi, PipeWire, etc.
-    ├── create_directories_user.sh     # scaffold per-user config dirs
-    ├── create_directories_root.sh     # scaffold system dirs
-    ├── download_wallpaper.sh          # optional wallpaper download
-    ├── install_yay.sh                 # AUR helper (run manually post-install)
-    ├── sway_conf                      # Sway window manager config
-    ├── foot.ini                       # foot terminal config (colours + font)
-    ├── i3status_conf_vb               # i3status config for VirtualBox (swaybar backend)
-    ├── i3status_conf_native           # i3status config for physical hardware
-    ├── .bash_profile                  # auto-starts Sway on TTY1
-    └── useradd_conf                   # /etc/default/useradd (sets SKEL to skel_grizzarch)
+├── arch.pkr.hcl                 # Packer HCL2 VirtualBox build
+├── http/                        # Live-ISO install/chroot scripts used by Packer
+├── ssh/                         # Post-boot provisioning files/scripts
+├── archiso/
+│   ├── build.sh                 # Variant-aware ISO builder
+│   ├── sync_grizzarch_scripts.sh# Sync source scripts into profile payload
+│   ├── README.md                # Archiso-specific docs
+│   └── profile/                 # mkarchiso profile
+└── .github/workflows/           # CI and release workflows
 ```
-
-See [`.github/copilot-instructions.md`](.github/copilot-instructions.md) for the full technical reference.
 
 ---
 
-## Wallpaper
+## Packer build (VirtualBox `.ovf`)
 
-The build includes a wallpaper downloader. Pass a URL via the `wallpaper_url` variable:
+### Prerequisites
+
+- Packer >= 1.7
+- VirtualBox >= 6.1
+- Linux host with network access
+
+### Required variables
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `arch_pass` | Yes | Initial user password |
+| `encryption_pass` | Yes | LUKS passphrase |
+
+### Common optional variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `arch_user` | `testuser` | Primary username |
+| `hostname` | `grizzarch` | Hostname |
+| `allow_ssh_password_auth` | `true` | Needed for unattended Packer SSH provisioning |
+| `use_luks_keyfile` | `true` | Enables unattended keyfile-based unlock path |
+| `root_size` | `8GB` | Root LV size |
+| `memory` / `cpus` | `4096` / `2` | VM resources |
+
+### Build command
 
 ```bash
-packer build -var 'wallpaper_url=https://example.com/wallpaper.png' ./arch.pkr.hcl
+packer build \
+  -var 'arch_pass=<strong-user-password>' \
+  -var 'encryption_pass=<strong-luks-passphrase>' \
+  ./arch.pkr.hcl
 ```
 
-Once a wallpaper is downloaded to `~/.config/wallpapers/wallpaper.png`, update the Sway config to use it:
-
-```
-# In ~/.config/sway/config, replace the solid colour line:
-output * bg ~/.config/wallpapers/wallpaper.png fill
-```
+Output is written to `output-virtualbox-iso/`.
 
 ---
 
-## Encryption architecture
+## Archiso build (installer ISO)
 
-- **Scheme**: [LVM on LUKS](https://wiki.archlinux.org/title/Dm-crypt/Encrypting_an_entire_system#LVM_on_LUKS)
-- `/dev/sda1` — 1 GB EFI partition (FAT32, mounted at `/boot`)
-- `/dev/sda2` — LUKS-encrypted physical volume containing an LVM volume group
-  - `GrizzVolGrp/root` — root filesystem (default 8 GB)
-  - `GrizzVolGrp/home` — home filesystem (remainder of disk)
-- A **keyfile** at `/boot/keyfile` (mode `0400`) unlocks LUKS at boot without a manual passphrase.
-- **mkinitcpio hooks**: `base systemd autodetect keyboard sd-vconsole modconf block sd-encrypt sd-lvm2 filesystems fsck`
-- GRUB kernel parameters: `rd.luks.name`, `rd.luks.options`, `rd.luks.key`, `root=`
+Detailed Archiso docs are in [`archiso/README.md`](archiso/README.md).
 
----
-
-## Decisions
-
-- **No XDG default folders** — I'm particular about home directory organisation; XDG defaults get in the way.
-- **systemd-first** — `systemd-networkd` + `systemd-resolved` instead of NetworkManager or dhcpcd.
-- **Wayland-native** — Sway/foot/wofi instead of X11/i3/termite/dmenu.
-- **Scripts over config management** — plain bash scripts so the install can be reproduced without Packer.
-
----
-
-## Security
-
-**Default credentials (change immediately after first boot):**
-
-| Variable in `arch.pkr.hcl` | What it sets |
-|---|---|
-| `arch_pass` | User login password |
-| `encryption_pass` | LUKS disk encryption passphrase |
+### Prerequisite (on Arch Linux)
 
 ```bash
-# Change LUKS passphrase
-cryptsetup luksChangeKey /dev/sda2
-
-# Change user password
-passwd
-```
-
-> The keyfile at `/boot/keyfile` auto-unlocks the encrypted disk. Anyone with access to the boot partition can decrypt the disk. This is a convenience trade-off — for high-security scenarios, remove the keyfile and use a passphrase prompt instead.
-
-> `PasswordAuthentication yes` is set in `sshd_config` for the Packer build to connect. Disable it or switch to key-based auth after setup.
-
----
-
-## Archiso — Bootable USB/ISO installer
-
-For installing grizzarch on physical hardware or in non-VirtualBox VMs, use the **archiso** build:
-
-```bash
-# Install archiso (requires Arch Linux)
 sudo pacman -S --needed archiso
-
-# Build the ISO
-cd archiso/profile
-sudo mkarchiso -v -w ../work -o ../out .
-
-# Write to USB
-sudo dd if=../out/grizzarch-*.iso of=/dev/sdX bs=4M status=progress oflag=sync
 ```
 
-Boot from the USB and run:
-- `archinstall` — guided installation with grizzarch profile
-- See [`archiso/README.md`](archiso/README.md) for full documentation
+### Build variants
 
-## Future plans
+```bash
+cd archiso
+sudo ./build.sh --variant native
+sudo ./build.sh --variant virtualbox
+# or both:
+sudo ./build.sh --all
+```
 
-- Steam + Proton
-- Android Studio
-- Plug-and-play `/home/$USER` on a separate VHD
+Artifacts:
+- `archiso/out/native/*.iso` + `.sha256`
+- `archiso/out/virtualbox/*.iso` + `.sha256`
 
+### Install from live media
+
+After booting the ISO:
+
+```bash
+grizzarch-install --variant native
+# or
+grizzarch-install --variant virtualbox
+```
+
+`grizzarch-install` runs `archinstall` and then applies Grizzarch post-install configuration.
+
+---
+
+## GitHub Actions automation
+
+Workflows in `.github/workflows/`:
+
+- `ci-lint-security.yml`
+  - shell lint/format checks
+  - policy guard against reintroducing insecure default credentials
+- `archiso-build.yml`
+  - matrix build for `native` and `virtualbox`
+  - artifact upload (`.iso` + `.sha256`)
+- `archiso-release.yml`
+  - tag/manual release publishing of both ISO variants and checksums
+
+---
+
+## Post-install recommendations
+
+After first successful install/boot:
+
+```bash
+passwd
+cryptsetup luksChangeKey /dev/sda2
+```
+
+If you used unattended/keyfile mode and want stricter at-boot security, disable keyfile-based unlock in your boot config after install.
+
+---
+
+## Troubleshooting
+
+- **ISO build fails immediately:** verify you are running on Arch Linux with `archiso` installed.
+- **VirtualBox Wayland issues:** use the `virtualbox` variant/profile to get the compatibility environment.
+- **Credentials rejected by installer:** replace all `CHANGE_ME` placeholders in creds JSON or provide env vars for non-interactive install.
+
+---
+
+## License
+
+This repository currently has **no LICENSE file** and GitHub reports no configured license metadata.

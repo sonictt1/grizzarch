@@ -59,16 +59,36 @@ variable "arch_user" {
 
 variable "arch_pass" {
   type      = string
-  default   = "testpass12"
+  default   = ""
   sensitive = true
-  description = "User password — CHANGE THIS before any real use"
+  description = "User password (required)"
+  validation {
+    condition     = length(var.arch_pass) >= 12
+    error_message = "arch_pass must be at least 12 characters."
+  }
 }
 
 variable "encryption_pass" {
   type      = string
-  default   = "testpass12"
+  default   = ""
   sensitive = true
-  description = "LUKS encryption passphrase — CHANGE THIS before any real use"
+  description = "LUKS encryption passphrase (required)"
+  validation {
+    condition     = length(var.encryption_pass) >= 12
+    error_message = "encryption_pass must be at least 12 characters."
+  }
+}
+
+variable "allow_ssh_password_auth" {
+  type    = bool
+  default = true
+  description = "Set true for unattended Packer SSH provisioning."
+}
+
+variable "use_luks_keyfile" {
+  type    = bool
+  default = true
+  description = "Set true for unattended boots. Set false for passphrase-prompted boot."
 }
 
 variable "arch_iso_filename" {
@@ -200,15 +220,15 @@ source "virtualbox-iso" "grizzarch" {
     "/usr/bin/curl -O http://${build.PackerHTTPIP}:${build.PackerHTTPPort}/linux.preset<enter><wait3>",
     "chown root ./*.sh<enter><wait2>",
     "chmod 744 ./*.sh<enter><wait2>",
-    "/usr/bin/bash ./set_up_drives_LVM_on_LUKS.sh -p ./sfdisk_input.conf -g ${var.arch_vol_grp_name} -d \"/dev/sda\" -r \"${var.root_size}\" -P ${var.encryption_pass}<enter><wait15>",
+    "/usr/bin/bash ./set_up_drives_LVM_on_LUKS.sh -p ./sfdisk_input.conf -g ${var.arch_vol_grp_name} -d \"/dev/sda\" -r \"${var.root_size}\" -P ${var.encryption_pass} -k ${var.use_luks_keyfile}<enter><wait15>",
     "/usr/bin/bash ./arch-install.sh -f '${var.mkinitcpio_filename}' -p \".\" -c \".\" -n '${var.mkinitcpio_pacman_preset_filename}'<wait1><enter><wait145>",
     "/usr/bin/bash ./move_files_to_new_install.sh -n ${var.temp_install_script_folder_name}<enter><wait3>",
     "arch-chroot /mnt<enter><wait3>",
-    "./${var.temp_install_script_folder_name}/configure-arch.sh -c '${var.country}' -r '${var.region}' -h ${var.hostname} -g ${var.arch_vol_grp_name} -m ${var.mkinitcpio_filename}<enter><wait30>",
+    "./${var.temp_install_script_folder_name}/configure-arch.sh -c '${var.country}' -r '${var.region}' -h ${var.hostname} -g ${var.arch_vol_grp_name} -m ${var.mkinitcpio_filename} -d /dev/sda -k ${var.use_luks_keyfile}<enter><wait30>",
     "./${var.temp_install_script_folder_name}/swap-file-setup.sh<enter><wait3>",
-    "./${var.temp_install_script_folder_name}/setup-arch-user.sh -s ${var.ssh_port} -u ${var.arch_user} -p ${var.arch_pass}<enter><wait10>",
+    "./${var.temp_install_script_folder_name}/setup-arch-user.sh -s ${var.ssh_port} -u ${var.arch_user} -p ${var.arch_pass} -a ${var.allow_ssh_password_auth}<enter><wait10>",
     "rm -r ${var.temp_install_script_folder_name}<enter><wait5>",
-    "pacman -Sy --noconfirm virtualbox-guest-utils<enter><wait60>",
+    "pacman -Syu --noconfirm virtualbox-guest-utils<enter><wait60>",
     "exit<enter><wait5>",
     "efibootmgr --bootnum 0001 --inactive<enter><wait4>",
     "reboot now<enter><wait100>"
@@ -255,7 +275,7 @@ build {
 
   # Shell login profile (auto-starts Sway on TTY1)
   provisioner "file" {
-    source      = "ssh/.bash_profile"
+    source      = "ssh/.bash_profile_virtualbox"
     destination = "/home/${var.arch_user}/.bash_profile"
   }
 

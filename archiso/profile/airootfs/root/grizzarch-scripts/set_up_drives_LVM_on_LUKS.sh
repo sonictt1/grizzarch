@@ -1,54 +1,102 @@
-while getopts p:P:g:d:r: option
-    do 
-        case "${option}"
-            in
-                p) SFD_FP=${OPTARG};;
-                P) ENPASS=${OPTARG};;
-                g) VOLGROUPNAME=${OPTARG};;
-                d) TARGETDEVICE=${OPTARG};;
-                r) ROOTSIZE=${OPTARG};;
-        esac
-    done
+#!/usr/bin/env bash
 
-# Write starting LUKS key to keyfile
-printf '%s' "$ENPASS" > /root/keyfile
+set -euo pipefail
 
-# Partition drives 
-sfdisk $TARGETDEVICE < $SFD_FP
+usage() {
+    cat <<'EOF'
+Usage: set_up_drives_LVM_on_LUKS.sh -p <sfdisk-config> -P <encryption-pass> -g <vg-name> -d <target-device> -r <root-size> [-k <true|false>]
 
-# touch /keyfile
-# dd if=/dev/urandom of=/keyfile bs=1024 count=4
-chown root:root /root/keyfile
-chmod 0400 /root/keyfile
+Options:
+  -k  Enable /boot keyfile auto-unlock prep (default: false)
+EOF
+}
 
-# Encrypt physical volume with LUKS
-cryptsetup -q --key-file /root/keyfile luksFormat /dev/sda2
-cryptsetup -q --key-file /root/keyfile open /dev/sda2 cryptlvm
+SFD_FP=""
+ENPASS=""
+VOLGROUPNAME=""
+TARGETDEVICE=""
+ROOTSIZE=""
+ENABLE_LUKS_KEYFILE="false"
+
+while getopts "p:P:g:d:r:k:" option; do
+    case "${option}" in
+        p) SFD_FP="${OPTARG}" ;;
+        P) ENPASS="${OPTARG}" ;;
+        g) VOLGROUPNAME="${OPTARG}" ;;
+        d) TARGETDEVICE="${OPTARG}" ;;
+        r) ROOTSIZE="${OPTARG}" ;;
+        k) ENABLE_LUKS_KEYFILE="${OPTARG}" ;;
+        *)
+            usage >&2
+            exit 1
+            ;;
+    esac
+done
+
+if [[ -z "${SFD_FP}" || -z "${ENPASS}" || -z "${VOLGROUPNAME}" || -z "${TARGETDEVICE}" || -z "${ROOTSIZE}" ]]; then
+    usage >&2
+    exit 1
+fi
+
+if [[ ! -f "${SFD_FP}" ]]; then
+    echo "Missing partition definition file: ${SFD_FP}" >&2
+    exit 1
+fi
+
+if [[ ! -b "${TARGETDEVICE}" ]]; then
+    echo "Target device does not exist: ${TARGETDEVICE}" >&2
+    exit 1
+fi
+
+case "${ENABLE_LUKS_KEYFILE}" in
+    true|false) ;;
+    *)
+        echo "ENABLE_LUKS_KEYFILE must be true or false." >&2
+        exit 1
+        ;;
+esac
+
+part_suffix=""
+if [[ "${TARGETDEVICE}" =~ (nvme|mmcblk|loop) ]]; then
+    part_suffix="p"
+fi
+
+BOOT_PARTITION="${TARGETDEVICE}${part_suffix}1"
+LUKS_PARTITION="${TARGETDEVICE}${part_suffix}2"
+
+sfdisk "${TARGETDEVICE}" < "${SFD_FP}"
+
+if [[ "${ENABLE_LUKS_KEYFILE}" == "true" ]]; then
+    printf '%s' "${ENPASS}" > /root/keyfile
+    chown root:root /root/keyfile
+    chmod 0400 /root/keyfile
+    cryptsetup -q --key-file /root/keyfile luksFormat "${LUKS_PARTITION}"
+    cryptsetup -q --key-file /root/keyfile open "${LUKS_PARTITION}" cryptlvm
+else
+    printf '%s' "${ENPASS}" | cryptsetup -q luksFormat "${LUKS_PARTITION}" -
+    printf '%s' "${ENPASS}" | cryptsetup -q open "${LUKS_PARTITION}" cryptlvm -
+fi
+
 pvcreate /dev/mapper/cryptlvm
+vgcreate "${VOLGROUPNAME}" /dev/mapper/cryptlvm
+lvcreate -L "${ROOTSIZE}" "${VOLGROUPNAME}" -n root
+lvcreate -l 100%FREE "${VOLGROUPNAME}" -n home
 
-# Create volume group
-vgcreate $VOLGROUPNAME /dev/mapper/cryptlvm
+mkfs.ext4 "/dev/${VOLGROUPNAME}/root"
+mkfs.ext4 "/dev/${VOLGROUPNAME}/home"
 
-# Create logical columes inside volume group
-lvcreate -L $ROOTSIZE $VOLGROUPNAME -n root
-lvcreate -l 100%FREE $VOLGROUPNAME -n home
+mount "/dev/${VOLGROUPNAME}/root" /mnt
+mkdir -p /mnt/home
+mount "/dev/${VOLGROUPNAME}/home" /mnt/home
 
-# Format logical volumes 
-mkfs.ext4 /dev/$VOLGROUPNAME/root
-mkfs.ext4 /dev/$VOLGROUPNAME/home
+mkdir -p /mnt/boot
+mkfs.fat -F32 "${BOOT_PARTITION}"
+mount "${BOOT_PARTITION}" /mnt/boot
 
-# Make home dir and mount logical volumes
-mount /dev/$VOLGROUPNAME/root /mnt
-mkdir /mnt/home
-mount /dev/$VOLGROUPNAME/home /mnt/home
+if [[ "${ENABLE_LUKS_KEYFILE}" == "true" ]]; then
+    cp /root/keyfile /mnt/keyfile
+fi
 
-# Prepare efi partition
-mkdir /mnt/boot
-mkfs.fat -F32 /dev/sda1
-mount /dev/sda1 /mnt/boot
-
-# Move keyfile into 
-cp /root/keyfile /mnt/keyfile
-
-# Clean-up
-rm -r /mnt/lost+found/
+if [[ -d /mnt/lost+found ]]; then
+    rm -rf /mnt/lost+found
+fi

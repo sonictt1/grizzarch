@@ -1,85 +1,131 @@
-while getopts c:r:h:g:m: option
-    do 
-        case "${option}"
-            in
-                c) COUNTRY=${OPTARG};;
-                r) REGION=${OPTARG};;
-                h) HOSTNAME=${OPTARG};;
-                g) VOLGRPNAME=${OPTARG};;
-                m) MKINITCPIOCONFNAME=${OPTARG};;
-        esac
-    done
+#!/usr/bin/env bash
 
-# Update system fully before making any changes (partial -Sy without -u is dangerous on Arch)
+set -euo pipefail
+
+usage() {
+    cat <<'EOF'
+Usage: configure-arch.sh -c <country> -r <region> -h <hostname> -g <vg-name> -m <mkinitcpio-conf> [-d <target-device>] [-k <true|false>]
+
+Options:
+  -d  Target device path (default: /dev/sda)
+  -k  Enable /boot keyfile auto-unlock (default: false)
+EOF
+}
+
+COUNTRY=""
+REGION=""
+HOSTNAME=""
+VOLGRPNAME=""
+MKINITCPIOCONFNAME=""
+TARGETDEVICE="/dev/sda"
+ENABLE_LUKS_KEYFILE="false"
+
+while getopts "c:r:h:g:m:d:k:" option; do
+    case "${option}" in
+        c) COUNTRY="${OPTARG}" ;;
+        r) REGION="${OPTARG}" ;;
+        h) HOSTNAME="${OPTARG}" ;;
+        g) VOLGRPNAME="${OPTARG}" ;;
+        m) MKINITCPIOCONFNAME="${OPTARG}" ;;
+        d) TARGETDEVICE="${OPTARG}" ;;
+        k) ENABLE_LUKS_KEYFILE="${OPTARG}" ;;
+        *)
+            usage >&2
+            exit 1
+            ;;
+    esac
+done
+
+if [[ -z "${COUNTRY}" || -z "${REGION}" || -z "${HOSTNAME}" || -z "${VOLGRPNAME}" || -z "${MKINITCPIOCONFNAME}" ]]; then
+    usage >&2
+    exit 1
+fi
+
+if [[ ! -b "${TARGETDEVICE}" ]]; then
+    echo "Target device does not exist: ${TARGETDEVICE}" >&2
+    exit 1
+fi
+
+case "${ENABLE_LUKS_KEYFILE}" in
+    true|false) ;;
+    *)
+        echo "ENABLE_LUKS_KEYFILE must be true or false." >&2
+        exit 1
+        ;;
+esac
+
+part_suffix=""
+if [[ "${TARGETDEVICE}" =~ (nvme|mmcblk|loop) ]]; then
+    part_suffix="p"
+fi
+
+BOOT_PARTITION="${TARGETDEVICE}${part_suffix}1"
+LUKS_PARTITION="${TARGETDEVICE}${part_suffix}2"
+
 pacman -Syu --noconfirm
 
-# Add mappers to fstab
-echo "/dev/mapper/root	/	ext4	defaults	0	1" >> /etc/fstab
-echo "/dev/sda1	/boot	vfat	defaults	0	2" >> /etc/fstab
-# echo "/dev/mapper/tmp	/tmp	tmpfs	defaults	0	0" >> /etc/fstab
-# echo "tmp	/dev/$VOLGRPNAME/crypttmp	/dev/urandom	tmp,cipher=aes-xts-plain64,size=256" >> /etc/crypttab
-
-# Set the time zone
-ln -sf /usr/share/zoneinfo/$COUNTRY/$REGION /etc/localtime
+ln -sf "/usr/share/zoneinfo/${COUNTRY}/${REGION}" /etc/localtime
 hwclock --systohc
 
-# Set locale
-echo "Backing up locale file"
-cp /etc/locale.gen /etc/locale_backup.gen
-
-echo "Touching locale.conf"
-touch /etc/locale.conf
-
-echo "Writing to locale.gen"
-echo "en_US.UTF-8 UTF-8" >> /etc/locale.gen
-
-echo "Writing to locale.conf"
-echo "LANG=\"en_US.UTF-8\"" >> /etc/locale.conf
-
-echo "running locale-gen"
+if ! grep -Eq '^en_US\.UTF-8 UTF-8$' /etc/locale.gen; then
+    echo "en_US.UTF-8 UTF-8" >> /etc/locale.gen
+fi
+printf 'LANG="en_US.UTF-8"\n' > /etc/locale.conf
 locale-gen
 
-# Set hostname
-# touch /etc/hostname
-echo $HOSTNAME >> /etc/hostname
-echo "127.0.0.1 localhost" >> /etc/hosts
-echo "::1  localhost" >> /etc/hosts
-echo "127.0.0.1 $HOSTNAME.localdomain $HOSTNAME" >> /etc/hosts
-# cat /etc/hosts
+printf '%s\n' "${HOSTNAME}" > /etc/hostname
+cat > /etc/hosts <<EOF
+127.0.0.1 localhost
+::1 localhost
+127.0.0.1 ${HOSTNAME}.localdomain ${HOSTNAME}
+EOF
 
-NETDEVNAME=$(ls /sys/class/net | grep -v lo | head -1)
+NETDEVNAME="$(ls /sys/class/net | grep -v '^lo$' | head -1)"
+if [[ -z "${NETDEVNAME}" ]]; then
+    echo "Unable to detect network interface." >&2
+    exit 1
+fi
+
 systemctl enable systemd-networkd
 systemctl enable systemd-resolved
-echo "[Match]" >> /etc/systemd/network/default-vbox-wired.network
-echo "Name=$NETDEVNAME" >> /etc/systemd/network/default-vbox-wired.network
-echo "" >> /etc/systemd/network/default-vbox-wired.network
-echo "[Network]" >> /etc/systemd/network/default-vbox-wired.network
-echo "DHCP=yes" >> /etc/systemd/network/default-vbox-wired.network
 
-echo "------------- Install grub and set-up boot process ------------"
-# Add encryption kernel params to bootloader 
+cat > /etc/systemd/network/default-wired.network <<EOF
+[Match]
+Name=${NETDEVNAME}
 
-# Get UUID for root 
-SDABOOTUUID=$(blkid -s UUID -o value /dev/sda2)
+[Network]
+DHCP=yes
+EOF
 
-LUKSNAME="rd.luks.name=$SDABOOTUUID=cryptlvm"
-LUKSOPTIONS="rd.luks.options=$SDABOOTUUID=options"
-LUKSROOTFS="root=/dev/$VOLGRPNAME/root"
-LUKSKEY="rd.luks.key=$SDABOOTUUID=/boot/keyfile"
+LUKS_UUID="$(blkid -s UUID -o value "${LUKS_PARTITION}")"
+if [[ -z "${LUKS_UUID}" ]]; then
+    echo "Unable to determine LUKS UUID from ${LUKS_PARTITION}" >&2
+    exit 1
+fi
 
-# Install grub 
+LUKSNAME="rd.luks.name=${LUKS_UUID}=cryptlvm"
+LUKSOPTIONS="rd.luks.options=${LUKS_UUID}=options"
+LUKSROOTFS="root=/dev/${VOLGRPNAME}/root"
+GRUB_LINUX_CMDLINE="${LUKSNAME} ${LUKSOPTIONS} ${LUKSROOTFS}"
+
+if [[ "${ENABLE_LUKS_KEYFILE}" == "true" ]]; then
+    if [[ ! -f /keyfile ]]; then
+        echo "Missing /keyfile for keyfile-enabled install path." >&2
+        exit 1
+    fi
+    mv /keyfile /boot/keyfile
+    chmod 0400 /boot/keyfile
+    GRUB_LINUX_CMDLINE="${GRUB_LINUX_CMDLINE} rd.luks.key=${LUKS_UUID}=/boot/keyfile"
+fi
+
 grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=GRUB --removable
-echo "GRUB_CMDLINE_LINUX_DEFAULT=\"$LUKSNAME $LUKSOPTIONS $LUKSROOTFS $LUKSKEY\"" >> /etc/default/grub
+if grep -q '^GRUB_CMDLINE_LINUX_DEFAULT=' /etc/default/grub; then
+    sed -i "s|^GRUB_CMDLINE_LINUX_DEFAULT=.*|GRUB_CMDLINE_LINUX_DEFAULT=\"${GRUB_LINUX_CMDLINE}\"|" /etc/default/grub
+else
+    echo "GRUB_CMDLINE_LINUX_DEFAULT=\"${GRUB_LINUX_CMDLINE}\"" >> /etc/default/grub
+fi
 grub-mkconfig -o /boot/grub/grub.cfg
 
-# Move keyfile to boot partition
-mv /keyfile /boot/keyfile
-
-# Create empty vconsole config to avoid mkinitcpio error
 touch /etc/vconsole.conf
-
-# Regenerate mkinitcpio image and replace the default
-KERNELVER=$(uname -r)
-mkinitcpio -c /etc/$MKINITCPIOCONFNAME -k $KERNELVER -g /boot/initramfs-linux.img
-
-chmod 0400 /boot/keyfile
+KERNELVER="$(uname -r)"
+mkinitcpio -c "/etc/${MKINITCPIOCONFNAME}" -k "${KERNELVER}" -g /boot/initramfs-linux.img

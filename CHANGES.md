@@ -1,5 +1,7 @@
 # Grizzarch Repository Updates — 2026-08-31
 
+> **Historical snapshot (stale):** this changelog entry is retained for reference and may not match the current repository state.
+
 ## 🎯 Mission Accomplished
 
 ✅ **Reviewed entire codebase for functionality and correctness**  

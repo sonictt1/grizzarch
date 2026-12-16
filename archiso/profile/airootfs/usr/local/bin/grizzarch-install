@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+variant="native"
+creds_file="/root/grizzarch-creds.json"
+target_mount="/mnt"
+
+usage() {
+    cat <<'EOF'
+Usage: grizzarch-install [--variant native|virtualbox] [--creds /path/to/creds.json]
+
+Environment-based non-interactive mode (optional):
+  GRIZZARCH_USER
+  GRIZZARCH_USER_PASSWORD
+  GRIZZARCH_ROOT_PASSWORD
+  GRIZZARCH_ENCRYPTION_PASSWORD
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --variant)
+            if [[ $# -lt 2 ]]; then
+                echo "Missing value for --variant" >&2
+                exit 1
+            fi
+            variant="$2"
+            shift 2
+            ;;
+        --creds)
+            if [[ $# -lt 2 ]]; then
+                echo "Missing value for --creds" >&2
+                exit 1
+            fi
+            creds_file="$2"
+            shift 2
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "Unknown argument: $1" >&2
+            usage >&2
+            exit 1
+            ;;
+    esac
+done
+
+case "$variant" in
+    native|virtualbox) ;;
+    *)
+        echo "Unsupported variant: ${variant}" >&2
+        exit 1
+        ;;
+esac
+
+config_file="/root/grizzarch-${variant}.json"
+if [[ ! -f "$config_file" ]]; then
+    echo "Missing archinstall config: ${config_file}" >&2
+    exit 1
+fi
+
+cleanup_generated_creds="false"
+needs_generated_creds="false"
+if [[ ! -f "$creds_file" ]]; then
+    needs_generated_creds="true"
+    cleanup_generated_creds="true"
+elif grep -q '"CHANGE_ME"' "$creds_file"; then
+    needs_generated_creds="true"
+fi
+
+if [[ "$needs_generated_creds" == "true" ]]; then
+    if [[ -n "${GRIZZARCH_USER:-}" && -n "${GRIZZARCH_USER_PASSWORD:-}" && -n "${GRIZZARCH_ROOT_PASSWORD:-}" && -n "${GRIZZARCH_ENCRYPTION_PASSWORD:-}" ]]; then
+        cat > "$creds_file" <<EOF
+{
+  "!root-password": "${GRIZZARCH_ROOT_PASSWORD}",
+  "!users": [
+    {
+      "username": "${GRIZZARCH_USER}",
+      "password": "${GRIZZARCH_USER_PASSWORD}",
+      "sudo": true
+    }
+  ],
+  "!encryption-password": "${GRIZZARCH_ENCRYPTION_PASSWORD}"
+}
+EOF
+    else
+        read -r -p "Username: " install_user
+        read -r -s -p "User password: " install_user_password
+        echo
+        read -r -s -p "Root password: " install_root_password
+        echo
+        read -r -s -p "LUKS encryption password: " install_encryption_password
+        echo
+
+        cat > "$creds_file" <<EOF
+{
+  "!root-password": "${install_root_password}",
+  "!users": [
+    {
+      "username": "${install_user}",
+      "password": "${install_user_password}",
+      "sudo": true
+    }
+  ],
+  "!encryption-password": "${install_encryption_password}"
+}
+EOF
+    fi
+    if grep -q '"CHANGE_ME"' "$creds_file"; then
+        echo "Credentials file still contains placeholder values. Update ${creds_file} first." >&2
+        exit 1
+    fi
+fi
+
+archinstall --config "$config_file" --creds "$creds_file"
+
+target_user="$(jq -r '.["!users"][0].username' "$creds_file")"
+if [[ -z "$target_user" || "$target_user" == "null" ]]; then
+    echo "Unable to determine target user from creds file: ${creds_file}" >&2
+    exit 1
+fi
+
+/root/grizzarch-post-install.sh "$target_user" "$target_mount" "$variant"
+
+if [[ "$cleanup_generated_creds" == "true" ]]; then
+    rm -f "$creds_file"
+fi
+
+echo "Installation completed for variant: ${variant}"
