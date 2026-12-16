@@ -4,24 +4,27 @@ set -euo pipefail
 
 usage() {
 	cat <<'EOF'
-Usage: set_up_drives_LVM_on_LUKS.sh -p <sfdisk-config> -P <encryption-pass> -g <vg-name> -d <target-device> -r <root-size> [-k <true|false>]
+Usage: set_up_drives_LVM_on_LUKS.sh -p <sfdisk-config> (-P <encryption-pass> | -B <base64-pass>) -g <vg-name> -d <target-device> -r <root-size> [-k <true|false>]
 
 Options:
+  -B  Base64-encoded encryption passphrase
   -k  Enable /boot keyfile auto-unlock prep (default: false)
 EOF
 }
 
 SFD_FP=""
 ENPASS=""
+ENPASS_B64=""
 VOLGROUPNAME=""
 TARGETDEVICE=""
 ROOTSIZE=""
 ENABLE_LUKS_KEYFILE="false"
 
-while getopts "p:P:g:d:r:k:" option; do
+while getopts "p:P:B:g:d:r:k:" option; do
 	case "${option}" in
 	p) SFD_FP="${OPTARG}" ;;
 	P) ENPASS="${OPTARG}" ;;
+	B) ENPASS_B64="${OPTARG}" ;;
 	g) VOLGROUPNAME="${OPTARG}" ;;
 	d) TARGETDEVICE="${OPTARG}" ;;
 	r) ROOTSIZE="${OPTARG}" ;;
@@ -33,7 +36,20 @@ while getopts "p:P:g:d:r:k:" option; do
 	esac
 done
 
-if [[ -z "${SFD_FP}" || -z "${ENPASS}" || -z "${VOLGROUPNAME}" || -z "${TARGETDEVICE}" || -z "${ROOTSIZE}" ]]; then
+if [[ -z "${SFD_FP}" || -z "${VOLGROUPNAME}" || -z "${TARGETDEVICE}" || -z "${ROOTSIZE}" ]]; then
+	usage >&2
+	exit 1
+fi
+
+if [[ -n "${ENPASS_B64}" ]]; then
+	if ! ENPASS="$(printf '%s' "${ENPASS_B64}" | base64 --decode)"; then
+		echo "Failed to decode base64 encryption passphrase." >&2
+		exit 1
+	fi
+fi
+
+if [[ -z "${ENPASS}" ]]; then
+	echo "An encryption passphrase must be provided with -P or -B." >&2
 	usage >&2
 	exit 1
 fi

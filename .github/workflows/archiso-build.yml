@@ -16,6 +16,8 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    timeout-minutes: 180
     runs-on:
       - self-hosted
       - linux
@@ -33,12 +35,13 @@ jobs:
 
       - name: Install archiso
         run: |
-          sudo pacman -Syu --noconfirm archiso
+          sudo -n pacman -Syu --noconfirm archiso
 
       - name: Build variant
         run: |
           chmod +x archiso/build.sh archiso/sync_grizzarch_scripts.sh
-          ./archiso/build.sh --variant "${{ matrix.variant }}"
+          sudo -n ./archiso/build.sh --variant "${{ matrix.variant }}"
+          sudo -n chown -R "$(id -u):$(id -g)" archiso/out archiso/work
 
       - name: Verify checksums
         run: |

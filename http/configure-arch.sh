@@ -133,4 +133,17 @@ grub-mkconfig -o /boot/grub/grub.cfg
 
 touch /etc/vconsole.conf
 KERNELVER="$(uname -r)"
+if [[ "${ENABLE_LUKS_KEYFILE}" == "true" ]]; then
+	if grep -q '^FILES=' "/etc/${MKINITCPIOCONFNAME}"; then
+		sed -i 's|^FILES=.*|FILES=(/boot/keyfile)|' "/etc/${MKINITCPIOCONFNAME}"
+	else
+		echo 'FILES=(/boot/keyfile)' >>"/etc/${MKINITCPIOCONFNAME}"
+	fi
+else
+	if grep -q '^FILES=' "/etc/${MKINITCPIOCONFNAME}"; then
+		sed -i 's|^FILES=.*|FILES=()|' "/etc/${MKINITCPIOCONFNAME}"
+	else
+		echo 'FILES=()' >>"/etc/${MKINITCPIOCONFNAME}"
+	fi
+fi
 mkinitcpio -c "/etc/${MKINITCPIOCONFNAME}" -k "${KERNELVER}" -g /boot/initramfs-linux.img

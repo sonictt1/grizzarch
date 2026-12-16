@@ -15,6 +15,7 @@ Environment-based non-interactive mode (optional):
   GRIZZARCH_USER_PASSWORD
   GRIZZARCH_ROOT_PASSWORD
   GRIZZARCH_ENCRYPTION_PASSWORD
+  GRIZZARCH_TARGET_DEVICE (required for native non-interactive installs)
 EOF
 }
 
@@ -60,6 +61,24 @@ config_file="/root/grizzarch-${variant}.json"
 if [[ ! -f "$config_file" ]]; then
     echo "Missing archinstall config: ${config_file}" >&2
     exit 1
+fi
+
+resolved_config_file="$config_file"
+temp_config_file=""
+if [[ "$variant" == "native" ]]; then
+    target_device="${GRIZZARCH_TARGET_DEVICE:-}"
+    if [[ -z "$target_device" ]]; then
+        read -r -p "Target install device (for example /dev/nvme0n1): " target_device
+    fi
+    if [[ ! -b "$target_device" ]]; then
+        echo "Target install device does not exist: ${target_device}" >&2
+        exit 1
+    fi
+    temp_config_file="$(mktemp /tmp/grizzarch-native-config.XXXXXX.json)"
+    jq --arg target_device "$target_device" \
+       '.disk_config.device_modifications[0].device = $target_device' \
+       "$config_file" >"$temp_config_file"
+    resolved_config_file="$temp_config_file"
 fi
 
 cleanup_generated_creds="false"
@@ -115,7 +134,7 @@ EOF
     fi
 fi
 
-archinstall --config "$config_file" --creds "$creds_file"
+archinstall --config "$resolved_config_file" --creds "$creds_file"
 
 target_user="$(jq -r '.["!users"][0].username' "$creds_file")"
 if [[ -z "$target_user" || "$target_user" == "null" ]]; then
@@ -127,6 +146,10 @@ fi
 
 if [[ "$cleanup_generated_creds" == "true" ]]; then
     rm -f "$creds_file"
+fi
+
+if [[ -n "$temp_config_file" ]]; then
+    rm -f "$temp_config_file"
 fi
 
 echo "Installation completed for variant: ${variant}"

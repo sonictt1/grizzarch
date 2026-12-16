@@ -220,7 +220,7 @@ source "virtualbox-iso" "grizzarch" {
     "/usr/bin/curl -O http://${build.PackerHTTPIP}:${build.PackerHTTPPort}/linux.preset<enter><wait3>",
     "chown root ./*.sh<enter><wait2>",
     "chmod 744 ./*.sh<enter><wait2>",
-    "/usr/bin/bash ./set_up_drives_LVM_on_LUKS.sh -p ./sfdisk_input.conf -g ${var.arch_vol_grp_name} -d \"/dev/sda\" -r \"${var.root_size}\" -P ${var.encryption_pass} -k ${var.use_luks_keyfile}<enter><wait15>",
+    "/usr/bin/bash ./set_up_drives_LVM_on_LUKS.sh -p ./sfdisk_input.conf -g ${var.arch_vol_grp_name} -d \"/dev/sda\" -r \"${var.root_size}\" -B ${base64encode(var.encryption_pass)} -k ${var.use_luks_keyfile}<enter><wait15>",
     "/usr/bin/bash ./arch-install.sh -f '${var.mkinitcpio_filename}' -p \".\" -c \".\" -n '${var.mkinitcpio_pacman_preset_filename}'<wait1><enter><wait145>",
     "/usr/bin/bash ./move_files_to_new_install.sh -n ${var.temp_install_script_folder_name}<enter><wait3>",
     "arch-chroot /mnt<enter><wait3>",
