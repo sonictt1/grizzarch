@@ -165,4 +165,4 @@ If you used unattended/keyfile mode and want stricter at-boot security, disable 
 
 ## License
 
-This repository currently has **no LICENSE file** and GitHub reports no configured license metadata.
+This project is licensed under the **GNU General Public License v3.0**. See [`LICENSE`](LICENSE).
