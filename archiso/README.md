@@ -20,7 +20,7 @@ Both variants install the preferred Grizzarch software stack (Sway, foot, wofi, 
 Run on Arch Linux:
 
 ```bash
-sudo pacman -S --needed archiso
+sudo pacman -S --needed archiso grub syslinux
 ```
 
 ## Build locally

@@ -30,7 +30,7 @@ jobs:
 
       - name: Install build and release tools
         run: |
-          pacman -Syu --noconfirm archiso github-cli git base-devel
+          pacman -Syu --noconfirm archiso grub syslinux github-cli git base-devel
 
       - name: Build native and virtualbox ISOs
         run: |
