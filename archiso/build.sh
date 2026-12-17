@@ -79,6 +79,7 @@ for variant in "${variants[@]}"; do
 
 	rm -rf "$work_dir"
 	rm -rf "$out_dir"
+	mkdir -p "$work_dir"
 	mkdir -p "$out_dir"
 
 	echo "==> Building ${variant} ISO..."
