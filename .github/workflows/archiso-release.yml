@@ -20,24 +20,22 @@ concurrency:
 
 jobs:
   release:
-    runs-on:
-      - self-hosted
-      - linux
-      - x64
-      - archlinux
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+      options: --privileged
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Install build and release tools
         run: |
-          sudo -n pacman -Syu --noconfirm archiso github-cli
+          pacman -Syu --noconfirm archiso grub syslinux github-cli git base-devel
 
       - name: Build native and virtualbox ISOs
         run: |
           chmod +x archiso/build.sh archiso/sync_grizzarch_scripts.sh
-          sudo -n ./archiso/build.sh --all
-          sudo -n chown -R "$(id -u):$(id -g)" archiso/out archiso/work
+          ./archiso/build.sh --all
 
       - name: Verify checksums
         run: |

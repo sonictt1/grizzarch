@@ -7,6 +7,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROFILE_DIR="$SCRIPT_DIR/profile"
 WORK_ROOT="$SCRIPT_DIR/work"
 OUT_ROOT="$SCRIPT_DIR/out"
+RELENG_PROFILE_DIR="/usr/share/archiso/configs/releng"
 
 variants=()
 
@@ -66,6 +67,16 @@ if ! command -v mkarchiso >/dev/null 2>&1; then
 	exit 1
 fi
 
+if ! command -v grub-install >/dev/null 2>&1; then
+	echo "Error: grub is not installed. Run: sudo pacman -S --needed grub" >&2
+	exit 1
+fi
+
+if ! pacman -Q syslinux >/dev/null 2>&1; then
+	echo "Error: syslinux is not installed. Run: sudo pacman -S --needed syslinux" >&2
+	exit 1
+fi
+
 if [ "$EUID" -ne 0 ]; then
 	echo "Error: this script must run as root (use sudo)." >&2
 	exit 1
@@ -73,12 +84,23 @@ fi
 
 "$SCRIPT_DIR/sync_grizzarch_scripts.sh"
 
+for boot_asset in syslinux grub efiboot; do
+	if [ ! -d "$RELENG_PROFILE_DIR/$boot_asset" ]; then
+		echo "Error: missing archiso releng asset: $RELENG_PROFILE_DIR/$boot_asset" >&2
+		exit 1
+	fi
+
+	rm -rf "${PROFILE_DIR:?}/${boot_asset}"
+	cp -a "$RELENG_PROFILE_DIR/$boot_asset" "$PROFILE_DIR/$boot_asset"
+done
+
 for variant in "${variants[@]}"; do
 	work_dir="$WORK_ROOT/$variant"
 	out_dir="$OUT_ROOT/$variant"
 
 	rm -rf "$work_dir"
 	rm -rf "$out_dir"
+	mkdir -p "$work_dir"
 	mkdir -p "$out_dir"
 
 	echo "==> Building ${variant} ISO..."

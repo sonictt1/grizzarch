@@ -6,6 +6,7 @@ archinstall
 
 # Bootloader and encryption
 grub
+syslinux
 efibootmgr
 lvm2
 cryptsetup
