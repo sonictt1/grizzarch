@@ -34,7 +34,7 @@ jobs:
 
       - name: Install archiso
         run: |
-          pacman -Syu --noconfirm archiso git base-devel
+          pacman -Syu --noconfirm archiso syslinux git base-devel
 
       - name: Build variant
         run: |
