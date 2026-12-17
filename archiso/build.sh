@@ -90,7 +90,7 @@ for boot_asset in syslinux grub efiboot; do
 		exit 1
 	fi
 
-	rm -rf "$PROFILE_DIR/$boot_asset"
+	rm -rf "${PROFILE_DIR:?}/${boot_asset}"
 	cp -a "$RELENG_PROFILE_DIR/$boot_asset" "$PROFILE_DIR/$boot_asset"
 done
 
